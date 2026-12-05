@@ -1,0 +1,16 @@
+[package]
+name = "xrcraft-overte"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+authors.workspace = true
+description = "XRCraft Overte driver: domain-server admin API and the in-world bridge hub"
+
+[lints]
+workspace = true
+
+[dependencies]
+serde_json.workspace = true
+thiserror.workspace = true
+ureq.workspace = true
+tungstenite.workspace = true
