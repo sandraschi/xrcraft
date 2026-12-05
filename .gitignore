@@ -1,0 +1,15 @@
+/target
+/dist
+**/*.rs.bk
+*.exe
+*.zip
+*.mcpb
+*.pdb
+*.bak
+*.bak.*
+.env
+.DS_Store
+Thumbs.db
+reports/
+# Runtime state (bridge handshake token, settings)
+/data/

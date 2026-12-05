@@ -1,0 +1,30 @@
+[workspace]
+members = [
+    "crates/xrcraft-overte",
+    "crates/xrcraft-core",
+    "crates/xrcraft-mcp",
+    "crates/xrcraft-app",
+]
+resolver = "2"
+
+[workspace.package]
+version = "0.1.0"
+edition = "2021"
+authors = ["sandraschi fleet <sandraschi@example.com>"]
+license = "MIT OR Apache-2.0"
+
+[workspace.lints.clippy]
+unwrap_used = "deny"
+expect_used = "deny"
+panic = "deny"
+unimplemented = "deny"
+todo = "deny"
+
+[workspace.dependencies]
+serde_json = "1.0"
+thiserror = "2.0"
+clap = { version = "4.6", features = ["derive"] }
+ureq = { version = "3.6", features = ["json"] }
+tungstenite = "0.30"
+eframe = "0.37"
+egui = "0.37"
