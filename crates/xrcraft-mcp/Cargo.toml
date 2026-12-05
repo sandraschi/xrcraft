@@ -1,0 +1,19 @@
+[package]
+name = "xrcraft-mcp"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+authors.workspace = true
+description = "XRCraft L2: CLI and MCP stdio server over the command bus"
+
+[lints]
+workspace = true
+
+[[bin]]
+name = "xrcraft-mcp"
+path = "src/main.rs"
+
+[dependencies]
+xrcraft-core = { path = "../xrcraft-core" }
+clap.workspace = true
+serde_json.workspace = true

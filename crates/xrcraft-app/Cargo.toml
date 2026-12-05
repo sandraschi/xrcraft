@@ -1,0 +1,20 @@
+[package]
+name = "xrcraft-app"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+authors.workspace = true
+description = "XRCraft L3: egui desktop window"
+
+[lints]
+workspace = true
+
+[[bin]]
+name = "xrcraft"
+path = "src/main.rs"
+
+[dependencies]
+xrcraft-core = { path = "../xrcraft-core" }
+serde_json.workspace = true
+eframe.workspace = true
+egui.workspace = true
