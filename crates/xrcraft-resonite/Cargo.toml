@@ -1,0 +1,20 @@
+[package]
+name = "xrcraft-resonite"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+authors.workspace = true
+description = "XRCraft Resonite driver: ResoniteLink (0.13.1) client and session discovery"
+
+[lints]
+workspace = true
+
+[features]
+# In-memory fake ResoniteLink server, for tests of crates that use this one.
+fake = []
+
+[dependencies]
+serde_json.workspace = true
+thiserror.workspace = true
+tungstenite.workspace = true
+socket2 = "0.6"

@@ -1,6 +1,7 @@
 [workspace]
 members = [
     "crates/xrcraft-overte",
+    "crates/xrcraft-resonite",
     "crates/xrcraft-core",
     "crates/xrcraft-mcp",
     "crates/xrcraft-app",
