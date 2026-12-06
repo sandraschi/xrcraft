@@ -21,7 +21,8 @@ that carries entity commands.
   `skybox_url`, and lights the scene too.
 - `overte.entity_spawn` for single objects; Models take GLB/FBX/OBJ. VRM is not a Model format.
 - `overte.scene_import` for many objects at once; parents are created first. A failure lists
-  what was already created.
+  what was already created. The scene comes inline (`entities`), from a file under the read
+  root (`path`), or from an http(s) `url` (16 MiB cap).
 - Read back with `overte.entity_get` or `overte.nearby` (filters: `entity_type`,
   `name_contains`). Entities persist across restarts by default: delete what you do not keep.
 

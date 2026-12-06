@@ -21,11 +21,16 @@ smoke:
 
 # Real stdio probe of the MCP server (needs mcp-central-docs next to this repo).
 probe:
-    $env:Path = "$env:USERPROFILE\\.cargo\\bin;$env:Path"; cargo build -q -p xrcraft-mcp; & ..\\mcp-central-docs\\scripts\\Test-RustMcpStdio.ps1 -Exe target\\debug\\xrcraft-mcp.exe -McpArgs @('mcp','--automation-read-root','.','--automation-write-root','.','--bridge-port','0') -ProbeTool craft_health -MinTools 21; if ($LASTEXITCODE -ne 0) { exit 1 }
+    $env:Path = "$env:USERPROFILE\\.cargo\\bin;$env:Path"; cargo build -q -p xrcraft-mcp; & ..\\mcp-central-docs\\scripts\\Test-RustMcpStdio.ps1 -Exe target\\debug\\xrcraft-mcp.exe -McpArgs @('mcp','--automation-read-root','.','--automation-write-root','.','--bridge-port','0') -ProbeTool craft_health -MinTools 35; if ($LASTEXITCODE -ne 0) { exit 1 }
 
 # Live check against a running Overte domain (domain-server + assignment-client) on this machine.
 live:
     $env:Path = "$env:USERPROFILE\\.cargo\\bin;$env:Path"; cargo test -p xrcraft-core --test live -- --ignored --nocapture
+
+# Live check against Resonite desktop hosting a world with ResoniteLink enabled.
+# Set XRCRAFT_RESONITE_PORT to skip discovery.
+live-resonite:
+    $env:Path = "$env:USERPROFILE\\.cargo\\bin;$env:Path"; cargo test -p xrcraft-core --test live_resonite -- --ignored --nocapture
 
 run-app:
     $env:Path = "$env:USERPROFILE\\.cargo\\bin;$env:Path"; cargo run -p xrcraft-app

@@ -32,14 +32,16 @@ Only one XRCraft process (window or MCP server) can hold port 14119 at a time.
 | Nearby search with type / name filters | Implemented | |
 | Zones: skybox (panorama, cube map, color), sun, ambient, haze | Implemented | |
 | Scene import (list or Overte export, parents first, id remapping) | Implemented | JSON or a file under the read root |
-| Scene import from a URL | Planned | overte-mcp has it |
+| Scene import from a URL | Implemented | http(s) only, 16 MiB cap; unit-tested against a fake server |
 | Content backups: list, create, restore (confirm), delete | Implemented | The domain's own archives |
 | Standard-rank permissions read / set | Implemented | Read back before success |
 | Script inject (client or server script) | Implemented | |
 | Server-script status | Partial | Needs the Interface bridge; Overte's call crashes headless agents, so headless it is refused (`needs_interface_bridge`). Not yet run live through Interface |
 | MCP stdio server, skill resource | Implemented | `--automation-read-root` / `--automation-write-root` required |
-| egui window: status, zone, find, backups, permissions | Implemented | High contrast, Ctrl+wheel zoom |
-| Resonite driver | Planned | from resonite-mcp (ResoniteLink) |
+| egui window: status, zone, find, backups, permissions, Resonite | Implemented | High contrast, Ctrl+wheel zoom |
+| Resonite: discover / connect (ResoniteLink 0.13.1) | Partial | UDP 12512 announce or a port; localhost only. Unit-tested against a fake link, live run pending (`just live-resonite`) |
+| Resonite: slots and components (get, add, update, remove; type list) | Partial | 14 `resonite.*` commands; slot reads capped at depth 3 (deeper kills the link). Live run pending |
+| Resonite: box / sphere with material, mesh-JSON import | Partial | Importer drops UVs and vertex colors; no template or file spawning in ResoniteLink. Live run pending |
 | VRChat driver | Planned | OSC only |
 | Avatars, splats, VRM pipeline | Planned | with splatcraft / vroidstudio-mcp |
 | Release (exe + installer) | Planned | pre-release until the test floor and a week of use |
