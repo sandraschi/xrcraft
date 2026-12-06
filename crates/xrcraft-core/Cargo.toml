@@ -11,5 +11,9 @@ workspace = true
 
 [dependencies]
 xrcraft-overte = { path = "../xrcraft-overte" }
+xrcraft-resonite = { path = "../xrcraft-resonite" }
 serde_json.workspace = true
 thiserror.workspace = true
+
+[dev-dependencies]
+xrcraft-resonite = { path = "../xrcraft-resonite", features = ["fake"] }

@@ -12,6 +12,9 @@ use xrcraft_overte::domain::DomainAdmin;
 use xrcraft_overte::hub::Hub;
 use xrcraft_overte::zone::ZoneSpec;
 use xrcraft_overte::{rgb01, scene, vec3, vec3_arg, zone, OverteError};
+use xrcraft_resonite::build::{self as rbuild, Placement, Shape};
+use xrcraft_resonite::link::Client as ResoniteClient;
+use xrcraft_resonite::ResoniteError;
 
 /// Default bridge hub port (master craft plan, VRCraft row: 14119).
 pub const DEFAULT_BRIDGE_PORT: u16 = 14119;
@@ -20,6 +23,8 @@ pub const DEFAULT_BRIDGE_PORT: u16 = 14119;
 pub enum CoreError {
     #[error("{0}")]
     Overte(#[from] OverteError),
+    #[error("{0}")]
+    Resonite(#[from] ResoniteError),
     #[error("invalid: {0}")]
     Invalid(String),
     #[error("unknown command: {0}")]
@@ -118,8 +123,9 @@ static CATALOG: &[CommandSpec] = &[
         p("ambient_intensity", "number", false, "Omit to inherit"), p("ambient_url", "string", false, "Defaults to the skybox image"),
         p("haze", "boolean", false, "Distance haze"), p("extra", "object", false, "Other Zone properties"),
     ], read_only: false, destructive: false },
-    CommandSpec { id: "overte.scene_import", label: "Create many entities, parents first, id/parentID remapped. From JSON or a file under the read root.", params: &[
-        p("entities", VEC, false, "Entity objects, or give path"), p("path", "string", false, "Scene JSON file under --automation-read-root"),
+    CommandSpec { id: "overte.scene_import", label: "Create many entities, parents first, id/parentID remapped. From JSON, a file under the read root, or an http(s) URL.", params: &[
+        p("entities", VEC, false, "Entity objects, or give path or url"), p("path", "string", false, "Scene JSON file under --automation-read-root"),
+        p("url", "string", false, "http(s) URL of scene JSON (list or Overte export)"),
         p("offset", VEC, false, "Added to every world position"), p("name_prefix", "string", false, "Prefix for every name"),
     ], read_only: false, destructive: false },
     CommandSpec { id: "overte.content_backups", label: "The domain's content archives (entities, asset mappings, content settings), newest first.", params: &[], read_only: true, destructive: false },
@@ -128,6 +134,21 @@ static CATALOG: &[CommandSpec] = &[
     CommandSpec { id: "overte.content_backup_delete", label: "Delete a content backup. No undo.", params: &[p("backup_id", "string", true, "Backup id")], read_only: false, destructive: true },
     CommandSpec { id: "overte.permissions", label: "Standard-rank permissions (anonymous, friends, localhost, logged-in).", params: &[], read_only: true, destructive: false },
     CommandSpec { id: "overte.permissions_set", label: "Change some flags of one standard rank (read back before success).", params: &[p("rank", "string", true, "anonymous, friends, localhost, logged-in"), p("permissions", "object", true, "{flag: bool}")], read_only: false, destructive: false },
+    // -- Resonite (ResoniteLink 0.13.1) --
+    CommandSpec { id: "resonite.discover", label: "Listen for ResoniteLink sessions announced on this machine's network (UDP 12512).", params: &[p("seconds", "number", false, "Listen time, default 12 (one announce cycle)")], read_only: true, destructive: false },
+    CommandSpec { id: "resonite.connect", label: "Connect to a ResoniteLink session (the host must enable ResoniteLink). Without port: discover and use the only session.", params: &[p("port", "integer", false, "Link port; omit to discover"), p("session_name", "string", false, "Pick a session by name when several are announced")], read_only: false, destructive: false },
+    CommandSpec { id: "resonite.status", label: "ResoniteLink connection: port, Resonite and protocol version, session id.", params: &[], read_only: true, destructive: false },
+    CommandSpec { id: "resonite.slot_get", label: "Read a slot (Root for the world root), with children to depth 3 and optionally component data.", params: &[p("slot_id", "string", false, "Default Root"), p("depth", "integer", false, "0-3, default 0"), p("components", "boolean", false, "Include component data")], read_only: true, destructive: false },
+    CommandSpec { id: "resonite.slot_add", label: "Create a slot.", params: &[p("name", "string", true, "Slot name"), p("parent_id", "string", false, "Parent slot, default the world root"), p("position", VEC, false, "[x, y, z] local"), p("rotation", VEC, false, "[x, y, z, w] quaternion"), p("scale", VEC, false, "[x, y, z]")], read_only: false, destructive: false },
+    CommandSpec { id: "resonite.slot_update", label: "Rename, move, rotate, scale, re-parent, enable or disable a slot.", params: &[p("slot_id", "string", true, "Slot id"), p("name", "string", false, "New name"), p("parent_id", "string", false, "New parent"), p("position", VEC, false, "[x, y, z]"), p("rotation", VEC, false, "[x, y, z, w]"), p("scale", VEC, false, "[x, y, z]"), p("active", "boolean", false, "Enable or disable")], read_only: false, destructive: false },
+    CommandSpec { id: "resonite.slot_remove", label: "Remove a slot and everything under it. No undo.", params: &[p("slot_id", "string", true, "Slot id")], read_only: false, destructive: true },
+    CommandSpec { id: "resonite.component_add", label: "Attach a component, e.g. [FrooxEngine]FrooxEngine.Grabbable, with optional members.", params: &[p("slot_id", "string", true, "Slot id"), p("component_type", "string", true, "Resonite type name"), p("members", "object", false, "{Member: value}; plain values are typed automatically, or give {$type, value}")], read_only: false, destructive: false },
+    CommandSpec { id: "resonite.component_get", label: "Read a component: type and all members.", params: &[p("component_id", "string", true, "Component id")], read_only: true, destructive: false },
+    CommandSpec { id: "resonite.component_update", label: "Change component members.", params: &[p("component_id", "string", true, "Component id"), p("members", "object", true, "{Member: value}")], read_only: false, destructive: false },
+    CommandSpec { id: "resonite.component_remove", label: "Remove a component. No undo.", params: &[p("component_id", "string", true, "Component id")], read_only: false, destructive: true },
+    CommandSpec { id: "resonite.component_types", label: "List component types, optionally within a category path.", params: &[p("category", "string", false, "Category path, e.g. Assets/Procedural Meshes")], read_only: true, destructive: false },
+    CommandSpec { id: "resonite.shape_spawn", label: "A visible box or sphere with a colored material, in one call.", params: &[p("shape", "string", true, "box or sphere"), p("name", "string", false, "Slot name"), p("position", VEC, false, "[x, y, z]"), p("parent_id", "string", false, "Parent slot"), p("size", VEC, false, "Box size, default [1, 1, 1]"), p("radius", "number", false, "Sphere radius, default 0.5"), p("color", VEC, false, "[r, g, b] or [r, g, b, a], 0.0-1.0")], read_only: false, destructive: false },
+    CommandSpec { id: "resonite.mesh_import", label: "Import a mesh (mesh-JSON vertices + submeshes) and render it. UVs and vertex colors are dropped by Resonite's importer.", params: &[p("vertices", VEC, true, "[{position: {x, y, z}}, ...]"), p("submeshes", VEC, true, "[{$type: triangles, triangles: [...]}]"), p("name", "string", false, "Slot name"), p("position", VEC, false, "[x, y, z]"), p("color", VEC, false, "[r, g, b(, a)]")], read_only: false, destructive: false },
 ];
 
 pub fn catalog() -> &'static [CommandSpec] {
@@ -143,12 +164,20 @@ pub struct Skill {
     pub text: &'static str,
 }
 
-static SKILLS: &[Skill] = &[Skill {
-    name: "xrcraft-overte",
-    uri: "skill://xrcraft-overte/SKILL.md",
-    description: "Building and administering Overte worlds with XRCraft",
-    text: include_str!("../../../skills/xrcraft-overte/SKILL.md"),
-}];
+static SKILLS: &[Skill] = &[
+    Skill {
+        name: "xrcraft-overte",
+        uri: "skill://xrcraft-overte/SKILL.md",
+        description: "Building and administering Overte worlds with XRCraft",
+        text: include_str!("../../../skills/xrcraft-overte/SKILL.md"),
+    },
+    Skill {
+        name: "xrcraft-resonite",
+        uri: "skill://xrcraft-resonite/SKILL.md",
+        description: "Building in a live Resonite world with XRCraft over ResoniteLink",
+        text: include_str!("../../../skills/xrcraft-resonite/SKILL.md"),
+    },
+];
 
 pub fn skills() -> &'static [Skill] {
     SKILLS
@@ -185,6 +214,7 @@ pub struct Session {
     pub domain: DomainAdmin,
     hub: Option<Hub>,
     hub_error: Option<String>,
+    resonite: Option<ResoniteClient>,
     cfg: Config,
 }
 
@@ -210,8 +240,51 @@ impl Session {
             domain,
             hub,
             hub_error,
+            resonite: None,
             cfg,
         }
+    }
+
+    /// Run `f` on the ResoniteLink connection. A lost connection is forgotten, so status is
+    /// honest and the next call asks for resonite.connect.
+    fn rl<T>(
+        &mut self,
+        f: impl FnOnce(&mut ResoniteClient) -> xrcraft_resonite::Result<T>,
+    ) -> Result<T> {
+        let c = self.resonite.as_mut().ok_or(ResoniteError::NotConnected)?;
+        match f(c) {
+            Err(e @ ResoniteError::Unreachable(_)) => {
+                self.resonite = None;
+                Err(e.into())
+            }
+            other => Ok(other?),
+        }
+    }
+
+    fn resonite_connect(&mut self, args: &Value) -> Result<Value> {
+        let a = Args(args);
+        let port = match args.get("port").and_then(Value::as_u64) {
+            Some(p) => {
+                u16::try_from(p).map_err(|_| CoreError::Invalid("port out of range".into()))?
+            }
+            None => {
+                let found = xrcraft_resonite::discover(Duration::from_secs(12))?;
+                let wanted = a.str_opt("session_name")?;
+                let pick: Vec<&Value> = found
+                    .iter()
+                    .filter(|s| wanted.is_none_or(|w| s["sessionName"].as_str() == Some(w)))
+                    .collect();
+                match pick.as_slice() {
+                    [one] => one["linkPort"].as_u64().and_then(|p| u16::try_from(p).ok()).unwrap_or(0),
+                    [] => return Err(CoreError::Invalid("no ResoniteLink session announced in 12 s; in Resonite: host a world, Session > Enable ResoniteLink (or give port)".into())),
+                    many => return Err(CoreError::Invalid(format!("several sessions announced, pick one with session_name or port: {}", Value::Array(many.iter().map(|v| (*v).clone()).collect())))),
+                }
+            }
+        };
+        let c = ResoniteClient::connect(port)?;
+        let session = c.session.clone();
+        self.resonite = Some(c);
+        Ok(json!({ "connected": true, "port": port, "session": session }))
     }
 
     pub fn hub(&self) -> Option<&Hub> {
@@ -427,6 +500,115 @@ impl Session {
                     })?;
                 Ok(self.domain.permissions_set(a.str("rank")?, changes)?)
             }
+            id if id.starts_with("resonite.") => self.execute_resonite(id, args),
+            other => Err(CoreError::Unknown(other.to_string())),
+        }
+    }
+
+    fn execute_resonite(&mut self, id: &str, args: &Value) -> Result<Value> {
+        let a = Args(args);
+        let empty = Map::new();
+        let obj = |k: &str| {
+            args.get(k)
+                .and_then(Value::as_object)
+                .unwrap_or(&empty)
+                .clone()
+        };
+        match id {
+            "resonite.discover" => {
+                let secs = a.num_opt("seconds")?.unwrap_or(12.0).clamp(1.0, 60.0);
+                let found = xrcraft_resonite::discover(Duration::from_secs_f64(secs))?;
+                Ok(
+                    json!({ "sessions": found, "count": found.len(), "note": "connect via localhost with linkPort; the announcing address may be another adapter" }),
+                )
+            }
+            "resonite.connect" => self.resonite_connect(args),
+            "resonite.status" => Ok(match &self.resonite {
+                Some(c) => json!({ "connected": true, "port": c.port(), "session": c.session }),
+                None => json!({ "connected": false }),
+            }),
+            "resonite.slot_get" => {
+                let slot = a.str_opt("slot_id")?.unwrap_or("Root").to_string();
+                let depth = args.get("depth").and_then(Value::as_i64).unwrap_or(0);
+                let comps = args
+                    .get("components")
+                    .and_then(Value::as_bool)
+                    .unwrap_or(false);
+                Ok(json!({ "slot": self.rl(|c| rbuild::get_slot(c, &slot, depth, comps))? }))
+            }
+            "resonite.slot_add" => {
+                let name = a.str("name")?.to_string();
+                let at = placement(&a)?;
+                Ok(json!({ "slot_id": self.rl(|c| rbuild::add_slot(c, &name, &at))? }))
+            }
+            "resonite.slot_update" => {
+                let slot = a.str("slot_id")?.to_string();
+                let name = a.str_opt("name")?.map(str::to_string);
+                let at = placement(&a)?;
+                let active = args.get("active").and_then(Value::as_bool);
+                self.rl(|c| rbuild::update_slot(c, &slot, name.as_deref(), &at, active))?;
+                Ok(json!({ "updated": slot }))
+            }
+            "resonite.slot_remove" => {
+                let slot = a.str("slot_id")?.to_string();
+                self.rl(|c| rbuild::remove_slot(c, &slot))?;
+                Ok(json!({ "removed": slot }))
+            }
+            "resonite.component_add" => {
+                let (slot, ty, m) = (
+                    a.str("slot_id")?.to_string(),
+                    a.str("component_type")?.to_string(),
+                    obj("members"),
+                );
+                Ok(
+                    json!({ "component_id": self.rl(|c| rbuild::add_component(c, &slot, &ty, &m))? }),
+                )
+            }
+            "resonite.component_get" => {
+                let id = a.str("component_id")?.to_string();
+                Ok(json!({ "component": self.rl(|c| rbuild::get_component(c, &id))? }))
+            }
+            "resonite.component_update" => {
+                let (id, m) = (a.str("component_id")?.to_string(), obj("members"));
+                self.rl(|c| rbuild::update_component(c, &id, &m))?;
+                Ok(json!({ "updated": id, "members": m.keys().collect::<Vec<_>>() }))
+            }
+            "resonite.component_remove" => {
+                let id = a.str("component_id")?.to_string();
+                self.rl(|c| rbuild::remove_component(c, &id))?;
+                Ok(json!({ "removed": id }))
+            }
+            "resonite.component_types" => {
+                let cat = a.str_opt("category")?.map(str::to_string);
+                Ok(self.rl(|c| rbuild::component_types(c, cat.as_deref()))?)
+            }
+            "resonite.shape_spawn" => {
+                let shape = match a.str("shape")? {
+                    "box" => Shape::Box {
+                        size: a.vec_or("size", [1.0; 3])?,
+                    },
+                    "sphere" => Shape::Sphere {
+                        radius: a.num_opt("radius")?.unwrap_or(0.5),
+                    },
+                    other => {
+                        return Err(CoreError::Invalid(format!(
+                            "shape must be box or sphere, not {other}"
+                        )))
+                    }
+                };
+                let name = a.str_opt("name")?.unwrap_or("Shape").to_string();
+                let at = placement(&a)?;
+                let rgba = rgba_arg(args.get("color"))?.unwrap_or([0.8, 0.8, 0.8, 1.0]);
+                Ok(self.rl(|c| rbuild::spawn_shape(c, &name, shape, &at, rgba))?)
+            }
+            "resonite.mesh_import" => {
+                let verts = args.get("vertices").cloned().unwrap_or(Value::Null);
+                let subs = args.get("submeshes").cloned().unwrap_or(Value::Null);
+                let name = a.str_opt("name")?.unwrap_or("Mesh").to_string();
+                let at = placement(&a)?;
+                let rgba = rgba_arg(args.get("color"))?;
+                Ok(self.rl(|c| rbuild::spawn_mesh(c, &name, &verts, &subs, &at, rgba))?)
+            }
             other => Err(CoreError::Unknown(other.to_string())),
         }
     }
@@ -444,7 +626,10 @@ impl Session {
                 })?;
                 scene::entities_of(&doc)?
             }
-            (None, None) => return Err(CoreError::Invalid("give entities or path".into())),
+            (None, None) => match a.str_opt("url")? {
+                Some(url) => scene::entities_of(&scene::fetch(url)?)?,
+                None => return Err(CoreError::Invalid("give entities, path or url".into())),
+            },
         };
         let offset = a.vec_or("offset", [0.0; 3])?;
         let plan = scene::plan(&entities, offset, a.str_opt("name_prefix")?)?;
@@ -515,6 +700,55 @@ impl Session {
             )))
         }
     }
+}
+
+fn placement(a: &Args) -> Result<Placement> {
+    let rotation = match a.0.get("rotation").filter(|v| !v.is_null()) {
+        None => None,
+        Some(v) => {
+            let arr = v
+                .as_array()
+                .filter(|x| x.len() == 4)
+                .ok_or_else(|| CoreError::Invalid("rotation must be [x, y, z, w]".into()))?;
+            let mut q = [0.0; 4];
+            for (slot, item) in q.iter_mut().zip(arr) {
+                *slot = item
+                    .as_f64()
+                    .ok_or_else(|| CoreError::Invalid("rotation must hold numbers".into()))?;
+            }
+            Some(q)
+        }
+    };
+    let opt_vec = |k: &str| -> Result<Option<[f64; 3]>> {
+        match a.0.get(k).filter(|v| !v.is_null()) {
+            None => Ok(None),
+            Some(v) => Ok(Some(vec3_arg(v, k)?)),
+        }
+    };
+    Ok(Placement {
+        parent: a.str_opt("parent_id")?.map(str::to_string),
+        position: opt_vec("position")?,
+        rotation,
+        scale: opt_vec("scale")?,
+    })
+}
+
+/// `[r, g, b]` or `[r, g, b, a]` (0.0-1.0).
+fn rgba_arg(v: Option<&Value>) -> Result<Option<[f64; 4]>> {
+    let Some(v) = v.filter(|v| !v.is_null()) else {
+        return Ok(None);
+    };
+    let arr = v
+        .as_array()
+        .filter(|x| x.len() == 3 || x.len() == 4)
+        .ok_or_else(|| CoreError::Invalid("color must be [r, g, b] or [r, g, b, a]".into()))?;
+    let mut c = [1.0; 4];
+    for (slot, item) in c.iter_mut().zip(arr) {
+        *slot = item
+            .as_f64()
+            .ok_or_else(|| CoreError::Invalid("color must hold numbers".into()))?;
+    }
+    Ok(Some(c))
 }
 
 /// Typed access to command arguments.
@@ -639,6 +873,10 @@ mod tests {
     fn every_catalog_command_is_dispatched() {
         let mut s = offline(None);
         for c in catalog() {
+            // These two listen 12 s for UDP announcements; covered in xrcraft-resonite.
+            if matches!(c.id, "resonite.discover" | "resonite.connect") {
+                continue;
+            }
             if let Err(CoreError::Unknown(id)) = s.execute(c.id, &json!({})) {
                 panic!("catalog command {id} has no handler");
             }
@@ -713,6 +951,49 @@ mod tests {
         assert!(s
             .execute("xrcraft.skill_read", &json!({ "name": "nope" }))
             .is_err());
+    }
+
+    #[test]
+    fn resonite_commands_over_a_fake_link() {
+        use std::sync::{Arc, Mutex};
+        use xrcraft_resonite::link::fake::{start, World};
+        let world = Arc::new(Mutex::new(World::default()));
+        let port = start(world.clone());
+        let mut s = offline(None);
+        let err = s
+            .execute("resonite.slot_get", &json!({}))
+            .unwrap_err()
+            .to_string();
+        assert!(err.starts_with("resonite_not_connected"), "{err}");
+        let c = s
+            .execute("resonite.connect", &json!({ "port": port }))
+            .unwrap();
+        assert_eq!(c["session"]["resoniteLinkVersion"], "0.13.1.0");
+        assert_eq!(
+            s.execute("resonite.status", &json!({})).unwrap()["connected"],
+            true
+        );
+        let b = s
+            .execute("resonite.shape_spawn", &json!({ "shape": "sphere", "radius": 0.25, "position": [0, 1, 2], "color": [1, 0, 0] }))
+            .unwrap();
+        let mesh = b["mesh_id"].as_str().unwrap().to_string();
+        let got = s
+            .execute("resonite.component_get", &json!({ "component_id": mesh }))
+            .unwrap();
+        assert_eq!(got["component"]["members"]["Radius"]["value"], 0.25);
+        assert!(s
+            .execute("resonite.shape_spawn", &json!({ "shape": "cone" }))
+            .is_err());
+        assert!(s
+            .execute(
+                "resonite.slot_add",
+                &json!({ "name": "x", "rotation": [0, 0, 1] })
+            )
+            .is_err());
+        let slot = b["slot_id"].as_str().unwrap().to_string();
+        s.execute("resonite.slot_remove", &json!({ "slot_id": slot }))
+            .unwrap();
+        assert!(!world.lock().unwrap().slots.contains_key(&slot));
     }
 
     #[test]

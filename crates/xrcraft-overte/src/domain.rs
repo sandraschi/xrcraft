@@ -535,7 +535,7 @@ pub(crate) mod fake {
                     let mut body = vec![0u8; len];
                     reader.read_exact(&mut body).unwrap();
                     let body = String::from_utf8_lossy(&body).to_string();
-                    let (status, reply) = if authed {
+                    let (status, reply) = if authed || path.starts_with("/public/") {
                         route(&state, &method, &path, &body)
                     } else {
                         (401, json!({ "error": "unauthorized" }))
@@ -606,6 +606,10 @@ pub(crate) mod fake {
                 (200, json!({ "success": true }))
             }
             ("GET", "/nodes.json") => (200, json!({ "nodes": [{ "type": "entity-server" }] })),
+            ("GET", "/public/scene.json") => (
+                200,
+                json!({ "Entities": [{ "id": "a", "type": "Box" }, { "id": "b", "parentID": "a", "type": "Sphere" }] }),
+            ),
             _ if method == "DELETE" && path.starts_with("/api/backups/") => {
                 (200, json!({ "success": true }))
             }

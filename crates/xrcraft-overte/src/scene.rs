@@ -41,6 +41,33 @@ pub struct Planned {
     pub props: Map<String, Value>,
 }
 
+/// Fetch a scene document over http(s). Other schemes are refused; replies over 16 MiB fail.
+pub fn fetch(url: &str) -> Result<Value> {
+    if !(url.starts_with("http://") || url.starts_with("https://")) {
+        return Err(OverteError::Invalid("scene url must be http(s)".into()));
+    }
+    let agent: ureq::Agent = ureq::Agent::config_builder()
+        .timeout_global(Some(std::time::Duration::from_secs(20)))
+        .http_status_as_error(false)
+        .build()
+        .into();
+    let mut resp = agent
+        .get(url)
+        .call()
+        .map_err(|e| OverteError::Unreachable(format!("{url} ({e})")))?;
+    let status = resp.status().as_u16();
+    if status >= 400 {
+        return Err(OverteError::Http(format!("GET {url}: HTTP {status}")));
+    }
+    let text = resp
+        .body_mut()
+        .with_config()
+        .limit(16 * 1024 * 1024)
+        .read_to_string()
+        .map_err(|e| OverteError::Http(format!("GET {url}: {e}")))?;
+    serde_json::from_str(&text).map_err(|e| OverteError::Invalid(format!("{url}: not JSON: {e}")))
+}
+
 /// The entity list of a scene document: a plain array or an export's `Entities`.
 pub fn entities_of(doc: &Value) -> Result<Vec<Value>> {
     let list = match doc {
@@ -206,6 +233,24 @@ mod tests {
         assert!(plan(&cyc, [0.0; 3], None).is_err());
         assert!(plan(&[json!({ "name": "x" })], [0.0; 3], None).is_err());
         assert!(plan(&[], [0.0; 3], None).is_err());
+    }
+
+    #[test]
+    fn fetch_reads_json_over_http_and_refuses_other_schemes() {
+        use crate::domain::fake::{start, State};
+        use std::sync::{Arc, Mutex};
+        let base = start(Arc::new(Mutex::new(State::default())));
+        let doc = fetch(&format!("{base}/public/scene.json")).unwrap();
+        let p = plan(&entities_of(&doc).unwrap(), [0.0; 3], None).unwrap();
+        assert_eq!(p.len(), 2);
+        assert_eq!(p[1].parent_in_scene.as_deref(), Some("a"));
+        // HTTP errors are errors, not empty scenes.
+        let err = fetch(&format!("{base}/nodes.json"))
+            .unwrap_err()
+            .to_string();
+        assert!(err.contains("401"), "{err}");
+        assert!(fetch("file:///etc/passwd").is_err());
+        assert!(fetch("ftp://x/y.json").is_err());
     }
 
     #[test]

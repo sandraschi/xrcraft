@@ -19,15 +19,17 @@ enum Page {
     Nearby,
     Backups,
     Permissions,
+    Resonite,
 }
 
 impl Page {
-    const ALL: [Page; 5] = [
+    const ALL: [Page; 6] = [
         Page::Status,
         Page::Zone,
         Page::Nearby,
         Page::Backups,
         Page::Permissions,
+        Page::Resonite,
     ];
     fn label(self) -> &'static str {
         match self {
@@ -36,6 +38,7 @@ impl Page {
             Page::Nearby => "Find entities",
             Page::Backups => "Backups",
             Page::Permissions => "Permissions",
+            Page::Resonite => "Resonite",
         }
     }
 }
@@ -71,6 +74,14 @@ struct App {
     near_name: String,
     backup_name: String,
     confirm: Option<(String, Value, String)>,
+    // Resonite page
+    rs_status: Value,
+    rs_root: Value,
+    rs_port: String,
+    rs_shape_box: bool,
+    rs_pos: [f64; 3],
+    rs_size: f64,
+    rs_color: [f32; 3],
 }
 
 impl App {
@@ -100,6 +111,13 @@ impl App {
             near_name: String::new(),
             backup_name: "before-edit".into(),
             confirm: None,
+            rs_status: Value::Null,
+            rs_root: Value::Null,
+            rs_port: String::new(),
+            rs_shape_box: true,
+            rs_pos: [0.0, 1.0, 2.0],
+            rs_size: 0.5,
+            rs_color: [0.9, 0.5, 0.1],
         }
     }
 
@@ -129,6 +147,14 @@ impl App {
                         "overte.content_backups" => self.backups = v,
                         "overte.permissions" => self.permissions = v,
                         "overte.nearby" => self.nearby = v,
+                        "resonite.status" => self.rs_status = v,
+                        "resonite.slot_get" => self.rs_root = v,
+                        "resonite.connect" => {
+                            self.log
+                                .push((true, format!("resonite.connect: {}", short(&v))));
+                            self.run("resonite.status", json!({}));
+                            self.run("resonite.slot_get", json!({ "depth": 1 }));
+                        }
                         _ => {
                             self.log.push((true, format!("{}: {}", done.id, short(&v))));
                             // Refresh what the change affects.
@@ -140,6 +166,9 @@ impl App {
                                 }
                                 "overte.permissions_set" => {
                                     self.run("overte.permissions", json!({}))
+                                }
+                                "resonite.shape_spawn" | "resonite.slot_remove" => {
+                                    self.run("resonite.slot_get", json!({ "depth": 1 }))
                                 }
                                 _ => {}
                             }
@@ -261,6 +290,7 @@ impl eframe::App for App {
                         Page::Backups => self.run("overte.content_backups", json!({})),
                         Page::Permissions => self.run("overte.permissions", json!({})),
                         Page::Status => self.run("overte.domain_status", json!({})),
+                        Page::Resonite => self.run("resonite.status", json!({})),
                         _ => {}
                     }
                 }
@@ -291,6 +321,7 @@ impl eframe::App for App {
             Page::Nearby => self.page_nearby(ui),
             Page::Backups => self.page_backups(ui),
             Page::Permissions => self.page_permissions(ui),
+            Page::Resonite => self.page_resonite(ui),
         });
 
         if let Some((title, _, ref detail)) = self.confirm.clone() {
@@ -557,6 +588,97 @@ impl App {
             } else {
                 self.run("overte.permissions_set", args);
             }
+        }
+    }
+}
+
+impl App {
+    fn page_resonite(&mut self, ui: &mut egui::Ui) {
+        ui.heading("Resonite (ResoniteLink)");
+        ui.label("In Resonite: host a world, then Session > Enable ResoniteLink.");
+        ui.horizontal(|ui| {
+            if ui.button("Find and connect").clicked() {
+                self.run("resonite.connect", json!({}));
+            }
+            ui.label("or port");
+            ui.add(egui::TextEdit::singleline(&mut self.rs_port).desired_width(70.0));
+            if ui.button("Connect").clicked() {
+                match self.rs_port.trim().parse::<u16>() {
+                    Ok(p) => self.run("resonite.connect", json!({ "port": p })),
+                    Err(_) => self.log.push((false, "port must be a number".into())),
+                }
+            }
+        });
+        if self.rs_status["connected"] == true {
+            let s = &self.rs_status["session"];
+            ui.label(format!(
+                "Connected on port {} - Resonite {}, ResoniteLink {}",
+                self.rs_status["port"],
+                s["resoniteVersion"].as_str().unwrap_or("?"),
+                s["resoniteLinkVersion"].as_str().unwrap_or("?")
+            ));
+        } else {
+            ui.label("Not connected (finding a session listens for about 12 seconds).");
+        }
+        ui.separator();
+        ui.strong("Add a shape");
+        ui.horizontal(|ui| {
+            ui.radio_value(&mut self.rs_shape_box, true, "Box");
+            ui.radio_value(&mut self.rs_shape_box, false, "Sphere");
+            ui.label(if self.rs_shape_box { "Size" } else { "Radius" });
+            ui.add(
+                egui::DragValue::new(&mut self.rs_size)
+                    .speed(0.05)
+                    .range(0.01..=100.0),
+            );
+            ui.color_edit_button_rgb(&mut self.rs_color);
+        });
+        ui.horizontal(|ui| {
+            ui.label("Position");
+            vec_edit(ui, &mut self.rs_pos);
+        });
+        if ui.button("Add").clicked() {
+            let c = self.rs_color;
+            let mut args = json!({ "position": self.rs_pos, "color": [c[0], c[1], c[2]] });
+            if self.rs_shape_box {
+                args["shape"] = json!("box");
+                args["size"] = json!([self.rs_size, self.rs_size, self.rs_size]);
+            } else {
+                args["shape"] = json!("sphere");
+                args["radius"] = json!(self.rs_size);
+            }
+            self.run("resonite.shape_spawn", args);
+        }
+        ui.separator();
+        ui.horizontal(|ui| {
+            ui.strong("World root");
+            if ui.button("Refresh").clicked() {
+                self.run("resonite.slot_get", json!({ "depth": 1 }));
+            }
+        });
+        let mut remove: Option<String> = None;
+        egui::ScrollArea::vertical().show(ui, |ui| {
+            for child in self.rs_root["slot"]["children"]
+                .as_array()
+                .cloned()
+                .unwrap_or_default()
+            {
+                let id = child["id"].as_str().unwrap_or("").to_string();
+                let name = child["name"]["value"]
+                    .as_str()
+                    .unwrap_or("(unnamed)")
+                    .to_string();
+                ui.horizontal(|ui| {
+                    ui.label(&name);
+                    ui.monospace(&id);
+                    if ui.small_button("Remove").clicked() {
+                        remove = Some(id.clone());
+                    }
+                });
+            }
+        });
+        if let Some(id) = remove {
+            self.run("resonite.slot_remove", json!({ "slot_id": id }));
         }
     }
 }
