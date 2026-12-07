@@ -13,3 +13,7 @@ Thumbs.db
 reports/
 # Runtime state (bridge handshake token, settings)
 /data/
+
+# editor and agent backup files
+*.bak-*
+*.bak_*
